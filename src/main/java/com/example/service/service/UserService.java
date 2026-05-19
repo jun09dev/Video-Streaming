@@ -8,7 +8,7 @@ import com.example.service.dto.response.UserResponseDto;
 public interface UserService {
 
     UserCreatResponseDto createUser(UserCreatRequestDto req);
-    UserResponseDto updateUsername(String email, String newUsername);
+    UserResponseDto updateUsername(String newUsername);
 
 
 }

@@ -18,6 +18,7 @@ public class HlsClientService {
 
                 String url = "http://localhost:8081/hls/process?file=" + encoded + "&songId=" + songId;
 //                String url = "http://61.106.157.117:8080/hls/process?file=" + encoded + "&songId=" + songId;
+//                String url = "http://61.106.158.190:8080/hls/process?file=" + encoded + "&songId=" + songId;
 
                 restTemplate.postForObject(url, null, String.class); // body = null
 

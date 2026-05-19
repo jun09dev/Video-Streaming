@@ -73,4 +73,22 @@ public class JwtServiceImpl implements JwtService {
         return claims.get("email", String.class);
     }
 
+    @Override
+    public String getUuidFromToken(String token) {
+        // 1. Cắt bỏ tiền tố "Bearer " nếu có
+        if (token != null && token.startsWith("Bearer ")) {
+            token = token.replace("Bearer ", "");
+        }
+
+        // 2. Sử dụng đúng parserBuilder và cách mã hóa secretKey bằng Bytes giống các hàm trên
+        Claims claims = Jwts.parserBuilder()
+                .setSigningKey(secretKey.getBytes(StandardCharsets.UTF_8))
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
+
+        // 3. Trích xuất uuid
+        return claims.get("uuid", String.class);
+    }
+
 }

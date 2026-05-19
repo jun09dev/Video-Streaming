@@ -18,8 +18,8 @@ public class PasswordResetToken {
     @Column(name = "token")
     private String token;
 
-    @OneToOne
-    @JoinColumn(name = "user_id", nullable = false)
+    @ManyToOne
+    @JoinColumn(name = "user_id")
     private User user;
 
     @Column(name = "expiry_date")

@@ -54,6 +54,9 @@ public class UserController {
     private AuthService authService;
 
     @Autowired
+    private SubscriptionService subscriptionService;
+
+    @Autowired
     JwtServiceImpl jwtService;
 
 
@@ -191,28 +194,66 @@ public class UserController {
     }
 
     @GetMapping(UrlConstant.API_PROFILE)
-    public ResponseEntity<?> getProfile(HttpServletRequest request) {
+    public ResponseEntity<?> getProfile(
+            HttpServletRequest request
+    ) {
 
-        String authHeader = request.getHeader("Authorization");
+        String authHeader =
+                request.getHeader("Authorization");
 
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return ResponseEntity.status(401).body("No token");
+        if (authHeader == null ||
+                !authHeader.startsWith("Bearer ")) {
+
+            return ResponseEntity
+                    .status(401)
+                    .body("No token");
         }
 
         String token = authHeader.substring(7);
 
-        Long userId = jwtService.getUserIdFromToken(token);
+        Long userId =
+                jwtService.getUserIdFromToken(token);
 
         // lấy từ DB
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "User not found"
+                        ));
 
-        //trả DTO
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result =
+                new HashMap<>();
+
         result.put("id", user.getId());
-        result.put("username", user.getUsername());
-        result.put("email", user.getEmail());
-        result.put("avatarUrl", user.getAvatarUrl());
+
+        result.put("username",
+                user.getUsername());
+
+        result.put("email",
+                user.getEmail());
+
+        result.put("avatarUrl",
+                user.getAvatarUrl());
+
+        result.put("followersCount",
+                user.getFollowersCount());
+
+        result.put("followingCount",
+                user.getFollowingCount());
+
+        result.put("status",
+                user.getStatus());
+
+        /**
+         * Songs
+         */
+        List<SongResponseDto> songs =
+                user.getSongs()
+                        .stream()
+                        .map(SongResponseDto::new)
+                        .toList();
+
+        result.put("songs", songs);
 
         return ResponseEntity.ok(result);
     }
@@ -266,7 +307,7 @@ public class UserController {
         return songs.stream().map(song -> {
             SongResponseDto dto = new SongResponseDto();
 
-            dto.setId(song.getId());
+//            dto.setId(song.getId());
             dto.setTitle(song.getTitle());
             dto.setThumbnailUrl(song.getThumbnailUrl());
 
@@ -313,27 +354,29 @@ public class UserController {
     }
 
     @PutMapping(UrlConstant.UPDATE_USERNAME)
-    public ResponseEntity<?> updateUsername(
-            @RequestBody UpdateUsernameRequestDto request,
-            HttpServletRequest httpRequest
-    ) {
+    public ResponseEntity<?> updateUsername(@RequestBody UpdateUsernameRequestDto req) {
+//        call service work
+        UserResponseDto response = userService.updateUsername(req.getNewUsername());
 
-        String authHeader = httpRequest.getHeader("Authorization");
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return ResponseEntity.status(401).body("No token");
-        }
-
-        String token = authHeader.substring(7);
-
-        String email = jwtService.getEmailFromToken(token);
-
-        UserResponseDto response = userService.updateUsername(
-                email,
-                request.getNewUsername()
-        );
-
+//        return result
         return ResponseEntity.ok(response);
+    }
+
+
+
+    // API Follow:
+    @PostMapping(UrlConstant.SUBSCRIBE)
+    public ResponseEntity<?> subscribe(@PathVariable Long creatorId) {
+        subscriptionService.subscribe(creatorId);
+        System.out.println("CREATOR ID = " + creatorId);
+        return ResponseEntity.ok("Subscribe success");
+    }
+
+    // API Unfollow:
+    @DeleteMapping(UrlConstant.UNSUBSCRIBE)
+    public ResponseEntity<?> unsubscribe(@PathVariable Long creatorId) {
+        subscriptionService.unsubscribe(creatorId);
+        return ResponseEntity.ok("Unsubscribe success");
     }
 
 }

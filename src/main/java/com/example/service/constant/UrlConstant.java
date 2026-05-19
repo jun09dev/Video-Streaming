@@ -1,7 +1,10 @@
 package com.example.service.constant;
 
 public class UrlConstant {
+
+//    API Login
     public static final String API_LOGIN = "/api/login";
+
 
     public static final String API_REGISTER = "/api/register";
 
@@ -39,7 +42,12 @@ public class UrlConstant {
 
     public static final String PLAY_ID = "/api/play/{id}";
 
+
     public static final String UPDATE_USERNAME = "/api/users/update_username";
 
     public static final String UPDATE_TITLE_SONGS = "/api/songs/title/{title}";
+
+    public static final String SUBSCRIBE = "/api/user/subscribe/{creatorId}";
+
+    public static final String UNSUBSCRIBE = "/api/user/unsubscribe/{creatorId}";
 }

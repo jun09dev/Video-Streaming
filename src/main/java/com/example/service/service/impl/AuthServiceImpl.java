@@ -93,7 +93,8 @@ public class AuthServiceImpl implements AuthService {
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("email", user.getEmail());
-        claims.put("userId", user.getId());
+        claims.put("role", user.getRole());
+        claims.put("uuid", user.getUuid());
 
         return jwtService.generateToken(claims);
     }

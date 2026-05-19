@@ -14,4 +14,6 @@ public interface AuthService {
     ResetPasswordResponseDto resetPassword(ResetPasswordRequestDto request);
 
     ForgotPasswordResponseDto forgotPassword(ForgotPasswordRequestDto request);
+
+
 }

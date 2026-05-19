@@ -1,6 +1,8 @@
 package com.example.service.repository;
 
 import com.example.service.entity.Song;
+import com.example.service.entity.Subscription;
+import com.example.service.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
