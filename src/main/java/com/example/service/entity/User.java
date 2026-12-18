@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,12 +13,25 @@ import java.util.UUID;
 @Entity
 @Table(name = "users")
 public class User {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "uuid", unique = true, nullable = false, updatable = false)
-    private String uuid = UUID.randomUUID().toString();
+    @Column(
+            name = "uuid",
+            nullable = false,
+            unique = true,
+            updatable = false
+    )
+    private UUID uuid;
+
+    @PrePersist
+    public void prePersist() {
+        if (uuid == null) {
+            uuid = UUID.randomUUID();
+        }
+    }
 
     @Column(name = "username")
     private String username;
@@ -30,6 +44,9 @@ public class User {
 
     @Column(name = "email")
     private String email;
+
+    @Column(name = "description", length = 1000)
+    private String description;
 
     @Column(name = "avatar_url")
     private String avatarUrl;
@@ -53,43 +70,18 @@ public class User {
 
     private String lastUserAgent;
 
-//    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL)
-//    private PasswordResetToken passwordResetToken;
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
     private List<PasswordResetToken> passwordResetTokens;
 
-    //1 user có nhiều song
     @OneToMany(mappedBy = "user")
     private List<Song> songs;
 
-//    Người follow mình
     @OneToMany(mappedBy = "creator")
     private List<Subscription> followers;
 
-//    Mình follow ai
     @OneToMany(mappedBy = "subscriber")
     private List<Subscription> following;
-
-    public User() {
-    }
-
-    public User(Long id, String uuid, String username, String password, String email, String avatarUrl, String provider, String providerId, Long followersCount, Long followingCount, UserStatus status, String lastLoginIp, String lastUserAgent, List<PasswordResetToken> passwordResetTokens, List<Song> songs, List<Subscription> followers, List<Subscription> following) {
-        this.id = id;
-        this.uuid = uuid;
-        this.username = username;
-        this.password = password;
-        this.email = email;
-        this.avatarUrl = avatarUrl;
-        this.provider = provider;
-        this.providerId = providerId;
-        this.followersCount = followersCount;
-        this.followingCount = followingCount;
-        this.status = status;
-        this.lastLoginIp = lastLoginIp;
-        this.lastUserAgent = lastUserAgent;
-        this.passwordResetTokens = passwordResetTokens;
-        this.songs = songs;
-        this.followers = followers;
-        this.following = following;
-    }
 }

@@ -15,14 +15,16 @@ public class SongResponseDto {
     private String title;
     private String hlsUrl;
 
-    private Long userId;
+//    private Long userId;
 
     private int views;
+
+    private Long duration;
 
     private LocalDateTime createdAt;
 
     private String status;
-    private String uuid = UUID.randomUUID().toString();
+    private UUID uuid;
 
     private String username;
     private String avatarUrl;
@@ -36,6 +38,7 @@ public class SongResponseDto {
     //constructor chính
     public SongResponseDto(Song song) {
 //        this.id = song.getId();
+        this.duration = song.getDuration();
         this.title = song.getTitle();
         this.hlsUrl = song.getHlsUrl();
         this.views = song.getViews();
@@ -46,7 +49,6 @@ public class SongResponseDto {
         this.status = song.getStatus();
 
         if (song.getUser() != null) {
-            this.userId = song.getUser().getId();
             this.username = song.getUser().getUsername();
             this.avatarUrl = song.getUser().getAvatarUrl();
         }
@@ -54,16 +56,16 @@ public class SongResponseDto {
         this.thumbnailUrl = song.getThumbnailUrl();
     }
 
-    public SongResponseDto(String title, String hlsUrl,
-                           Long userId,
-                           String username, String avatarUrl, String thumbnailUrl) {
-//        this.id = id;
+    public SongResponseDto(String title, String hlsUrl, int views, Long duration, LocalDateTime createdAt, String status, UUID uuid, String username, String avatarUrl, String thumbnailUrl) {
         this.title = title;
         this.hlsUrl = hlsUrl;
-        this.userId = userId;
+        this.views = views;
+        this.duration = duration;
+        this.createdAt = createdAt;
+        this.status = status;
+        this.uuid = uuid;
         this.username = username;
         this.avatarUrl = avatarUrl;
         this.thumbnailUrl = thumbnailUrl;
     }
-
 }

@@ -34,26 +34,42 @@ public class AuthController {
 
     @CrossOrigin("*")
     @PostMapping(UrlConstant.API_LOGIN)
-    public String login(@RequestBody UserLoginRequestDto req, HttpServletRequest request) {
+    public String login(@RequestBody UserLoginRequestDto req, HttpServletRequest httpReq) {
 
-        String ip = request.getHeader("X-Forwarded-For");
+        String ip = httpReq.getHeader("X-Forwarded-For");
 
         if (ip == null || ip.isEmpty()) {
-            ip = request.getRemoteAddr();
+            ip = httpReq.getRemoteAddr();
         }
 
-        return authService.login(req, ip, request);
+        return authService.login(req, ip, httpReq);
     }
 
     @PostMapping(UrlConstant.API_LOGIN_GOOGLE)
-    public ResponseEntity<?> loginGoogle(@RequestBody UserGoogleLoginRequestDto request) {
+    public ResponseEntity<?> loginGoogle(
+            @RequestBody UserGoogleLoginRequestDto request,
+            HttpServletRequest httpRequest) {
 
-        User user = googleAuthService.loginWithGoogle(request.getIdToken());
+        // 1. Lấy địa chỉ IP của Client
+        String ip = getClientIp(httpRequest);
 
+        // 2. Gọi Service đăng nhập (lúc này trả về chuỗi JWT Token)
+        String token = googleAuthService.loginWithGoogle(request.getIdToken(), ip, httpRequest);
+
+        // 3. Trả về JWT Token dưới dạng JSON cho Client
         Map<String, String> response = new HashMap<>();
-        response.put("email", user.getEmail());
+        response.put("token", token);
 
         return ResponseEntity.ok(response);
+    }
+
+    // Helper method để lấy IP chính xác (kể cả khi chạy qua Proxy/Nginx/Cloudflare)
+    private String getClientIp(HttpServletRequest request) {
+        String xForwardedFor = request.getHeader("X-Forwarded-For");
+        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
+            return xForwardedFor.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
     }
 
 }

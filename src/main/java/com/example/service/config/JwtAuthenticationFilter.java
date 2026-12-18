@@ -35,11 +35,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 Claims claims = jwtService.validateToken(token);
 
-                String email = claims.get("email", String.class);
+                String uuid = claims.get("uuid", String.class);
 
                 UsernamePasswordAuthenticationToken auth =
                         new UsernamePasswordAuthenticationToken(
-                                email,
+                                uuid,
                                 null,
                                 new ArrayList<>()
                         );

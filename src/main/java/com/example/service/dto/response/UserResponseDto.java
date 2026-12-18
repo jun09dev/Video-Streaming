@@ -9,14 +9,14 @@ import java.util.UUID;
 @Getter
 public class UserResponseDto {
 
-    private String uuid = UUID.randomUUID().toString();
+    private UUID uuid;
     private String username;
     private String email;
 
     public UserResponseDto() {
     }
 
-    public UserResponseDto(String uuid, String username, String email) {
+    public UserResponseDto(UUID uuid, String username, String email) {
         this.uuid = uuid;
         this.username = username;
         this.email = email;

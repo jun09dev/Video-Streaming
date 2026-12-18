@@ -1,6 +1,8 @@
 package com.example.service.service.impl;
 
+import com.example.service.dto.request.UpdatePasswordRequestDto;
 import com.example.service.dto.request.UserCreatRequestDto;
+import com.example.service.dto.response.SongResponseDto;
 import com.example.service.dto.response.UserCreatResponseDto;
 import com.example.service.dto.response.UserProfileResponseDto;
 import com.example.service.dto.response.UserResponseDto;
@@ -15,7 +17,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class UserServiceImpl implements UserService {
@@ -48,7 +53,7 @@ public class UserServiceImpl implements UserService {
 
         userRepository.save(UserCreat);
 
-        // 👉 gửi mail welcome
+//        send mail wellcome
         emailService.sendWelcomeEmail(
                 UserCreat.getEmail(),
                 UserCreat.getUsername()
@@ -65,28 +70,30 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public UserResponseDto updateUsername(String newUsername) {
-        //check Security
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+        // Check authentication
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new RuntimeException("Unauthorized login first");
         }
 
-        //email từ Security Context
-        String email = authentication.getName();
+        // Lấy UUID từ JWT
+        String uuid = authentication.getName();
 
-        //find user database
-        User user = userRepository.findByEmail(email)
+        // Tìm user theo UUID
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        //validate data
-        if (userRepository.existsByUsername(newUsername)) {
-            throw new RuntimeException("Username already exists");
-        }
-        if (newUsername == null || newUsername.length() < 3) {
+        // Validate username
+        if (newUsername == null || newUsername.trim().length() < 3) {
             throw new RuntimeException("Username invalid");
         }
 
-        // update and save
+        newUsername = newUsername.trim();
+
+        // Update
         user.setUsername(newUsername);
         userRepository.save(user);
 
@@ -94,6 +101,99 @@ public class UserServiceImpl implements UserService {
                 user.getUuid(),
                 user.getUsername(),
                 user.getEmail()
+        );
+    }
+
+    @Override
+    @Transactional
+    public void updatePassword(UpdatePasswordRequestDto request) {
+
+        // Check authentication
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("Unauthorized login first");
+        }
+
+        // Lấy UUID từ JWT
+        String uuid = authentication.getName();
+
+        // Tìm user theo UUID
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        // Kiểm tra mật khẩu cũ
+        if (!passwordEncoder.matches(
+                request.getOldPassword(),
+                user.getPassword())) {
+
+            throw new RuntimeException("Incorrect old password");
+        }
+
+        // Validate mật khẩu mới
+        if (request.getNewPassword() == null
+                || request.getNewPassword().trim().length() < 6) {
+
+            throw new RuntimeException(
+                    "New password must be at least 6 characters long"
+            );
+        }
+
+        if (request.getOldPassword().equals(request.getNewPassword())) {
+            throw new RuntimeException(
+                    "New password cannot be the same as old password"
+            );
+        }
+
+        // Encode password mới
+        user.setPassword(
+                passwordEncoder.encode(request.getNewPassword())
+        );
+
+        // Cập nhật thời gian sửa đổi
+        user.setUpdatedAt(LocalDateTime.now());
+
+        // Save DB
+        userRepository.save(user);
+    }
+
+    @Override
+    public UserProfileResponseDto getProfile() {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null
+                || !authentication.isAuthenticated()) {
+
+            throw new RuntimeException("Unauthorized login first");
+        }
+
+        // UUID lấy từ JWT
+        String uuid = authentication.getName();
+
+        User user = userRepository.findByUuid(
+                        UUID.fromString(uuid))
+                .orElseThrow(() ->
+                        new RuntimeException("User not found"));
+
+        List<SongResponseDto> songs =
+                user.getSongs()
+                        .stream()
+                        .map(SongResponseDto::new)
+                        .toList();
+
+        return new UserProfileResponseDto(
+                user.getUuid(),
+                user.getUsername(),
+                user.getEmail(),
+                user.getAvatarUrl(),
+                user.getFollowersCount(),
+                user.getFollowingCount(),
+                user.getStatus(),
+                user.getDescription(),
+                songs
         );
     }
 }

@@ -1,30 +1,43 @@
 package com.example.service.service.impl;
 
 import com.example.service.dto.request.SaveSongRequestDto;
-import com.example.service.dto.response.SaveSongResponseDto;
-import com.example.service.dto.response.SongResponseDto;
-import com.example.service.dto.response.UploadUrlResponseDto;
-import com.example.service.dto.response.UserProfileResponseDto;
+import com.example.service.dto.response.*;
 import com.example.service.entity.Song;
 import com.example.service.entity.SongDocument;
 import com.example.service.entity.User;
+import com.example.service.enums.Visibility;
 import com.example.service.repository.SongRepository;
 import com.example.service.repository.SongSearchRepository;
 import com.example.service.repository.UserRepository;
 import com.example.service.service.JwtService;
 import com.example.service.service.SongService;
+import com.example.service.service.UserService;
+import com.example.service.config.MinioProperties;
+import com.google.api.client.util.Value;
 import io.minio.*;
 import io.minio.http.Method;
 import io.minio.messages.Item;
 import jakarta.transaction.Transactional;
+import org.mp4parser.boxes.iso14496.part12.MovieHeaderBox;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+
+import org.mp4parser.IsoFile;
+import java.nio.channels.Channels;
+import java.nio.channels.ReadableByteChannel;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class SongServiceImpl implements SongService {
+
+    @Value("${internal.api-key}")
+    private String internalApiKey;
 
     @Autowired
     private JwtService jwtService;
@@ -42,58 +55,96 @@ public class SongServiceImpl implements SongService {
     @Autowired
     private SongSearchRepository songSearchRepository;
 
+    @Autowired
+    private MinioProperties minioProperties;
+
 
     @Transactional
     @Override
-    public SaveSongResponseDto saveSong(String authHeader, SaveSongRequestDto req) {
+    public SaveSongResponseDto saveSong(SaveSongRequestDto req) {
 
-        String token = authHeader.replace("Bearer ", "");
-        Long userId = jwtService.getUserIdFromToken(token);
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
 
-        User user = userRepository.findById(userId)
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        String uuid = authentication.getName();
+
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        // ===== 1. Lưu nhạc =====
-        String fileName = req.getObjectName().substring(req.getObjectName().lastIndexOf("/") + 1);
-        String title = fileName.contains("_") ?
-                fileName.substring(fileName.lastIndexOf("_") + 1).replaceFirst("\\.[^.]+$", "") :
-                fileName.replaceFirst("\\.[^.]+$", "");
+        String fileName = req.getObjectName()
+                .substring(req.getObjectName().lastIndexOf("/") + 1);
+
+        String defaultTitle = fileName.contains("_")
+                ? fileName.substring(fileName.lastIndexOf("_") + 1)
+                .replaceFirst("\\.[^.]+$", "")
+                : fileName.replaceFirst("\\.[^.]+$", "");
 
         Song song = new Song();
-        song.setTitle(title);
+
+        // Title người dùng nhập, nếu không nhập thì lấy từ tên file
+        song.setTitle(
+                req.getTitle() != null && !req.getTitle().isBlank()
+                        ? req.getTitle()
+                        : defaultTitle
+        );
+
+        // Description
+        song.setDescription(req.getDescription());
+
+        // Visibility
+        if (req.getVisibility() != null) {
+            song.setVisibility(req.getVisibility());
+        }
+
         song.setFileName(fileName);
         song.setFilePath(req.getObjectName());
         song.setContentType(req.getContentType());
         song.setSize(req.getSize());
         song.setUser(user);
 
-        // ===== 2. Lưu thumbnail nếu có =====
-        if (req.getThumbnailObjectName() != null && !req.getThumbnailObjectName().isEmpty()) {
-            String thumbnailFileName = req.getThumbnailObjectName().substring(req.getThumbnailObjectName().lastIndexOf("/") + 1);
-            String thumbnailUrl = "https://minio01.beatmusic.click/bucket-jun09dev/" + req.getThumbnailObjectName();
+        if (req.getThumbnailObjectName() != null
+                && !req.getThumbnailObjectName().isEmpty()) {
+
+            String thumbnailUrl =
+                    "https://minio01.beatmusic.click/bucket-jun09dev/"
+                            + req.getThumbnailObjectName();
+
             song.setThumbnailUrl(thumbnailUrl);
         }
 
+        // =========================================================================
+        // 🚀 ĐÃ TINH CHỈNH: GÁN MẶC ĐỊNH = 0. DURATION SẼ ĐƯỢC CẬP NHẬT QUA CALLBACK TỪ HLS SERVER
+        // =========================================================================
+        song.setDuration(0L);
+        // =========================================================================
+
         Song saved = songRepository.save(song);
 
-
-// ===== 2.5. Lưu Elasticsearch =====
+        // Elasticsearch
         SongDocument doc = new SongDocument();
         doc.setId(saved.getId());
         doc.setTitle(saved.getTitle());
-
-        if (saved.getUser() != null) {
-            doc.setArtist(saved.getUser().getUsername());
-        }
-
+        doc.setArtist(saved.getUser().getUsername());
         doc.setThumbnailUrl(saved.getThumbnailUrl());
 
         songSearchRepository.save(doc);
 
-        // ===== 3. Gọi HLS cho nhạc =====
-        hlsClientService.callHlsAsync(req.getObjectName(), saved.getId());
+        // Sử dụng TransactionSynchronization để trì hoãn việc gọi HLS Server cho đến khi DB COMMIT thành công
+        final UUID targetUuid = saved.getUuid();
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        // Khối lệnh này chỉ chạy khi DB đã thực sự lưu cứng bản ghi
+                        hlsClientService.callHlsAsync(targetUuid);
+                    }
+                }
+        );
 
-        // ===== 4. map DTO trả về =====
         SaveSongResponseDto res = new SaveSongResponseDto();
         res.setId(saved.getId());
         res.setTitle(saved.getTitle());
@@ -103,6 +154,7 @@ public class SongServiceImpl implements SongService {
         res.setSize(saved.getSize());
         res.setUserId(saved.getUser().getId());
         res.setThumbnailUrl(saved.getThumbnailUrl());
+        res.setDuration(saved.getDuration()); // Ban đầu trả về 0 cho client, client sẽ nhận cập nhật khi status chuyển READY
 
         return res;
     }
@@ -111,27 +163,54 @@ public class SongServiceImpl implements SongService {
     @Override
     public UploadUrlResponseDto getUploadUrl(String authHeader, String fileName, boolean isThumbnail) throws Exception {
 
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Token không hợp lệ");
+        // Check authentication
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("Unauthorized login first");
         }
 
-        Long userId = jwtService.getUserIdFromToken(authHeader);
+        // Lấy UUID từ JWT
+        String uuid = authentication.getName();
+
+// Tìm user theo UUID
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
+                .orElseThrow(() -> new RuntimeException("User not found"));
 
         LocalDate now = LocalDate.now();
+
         String year = String.valueOf(now.getYear());
         String month = String.format("%02d", now.getMonthValue());
         String day = String.format("%02d", now.getDayOfMonth());
 
         String timestamp = String.valueOf(System.currentTimeMillis());
+
         String objectName;
 
         if (isThumbnail) {
-            // file ảnh upload trực tiếp
-            objectName = String.format("users/%d/thumbnailmusic/%s_%s", userId, timestamp, fileName);
+
+            objectName = String.format(
+                    "users/%s/thumbnailmusic/%s_%s",
+                    user.getUuid(),
+                    timestamp,
+                    fileName
+            );
+
         } else {
-            // file nhạc
+
             String videoId = "vid_" + System.currentTimeMillis();
-            objectName = String.format("users/%d/%s/%s/%s/%s/%s_%s", userId, year, month, day, videoId, timestamp, fileName);
+
+            objectName = String.format(
+                    "users/%s/%s/%s/%s/%s/%s_%s",
+                    user.getUuid(),
+                    year,
+                    month,
+                    day,
+                    videoId,
+                    timestamp,
+                    fileName
+            );
         }
 
         String url = minioClient.getPresignedObjectUrl(
@@ -147,37 +226,44 @@ public class SongServiceImpl implements SongService {
     }
 
     @Override
-    public UploadUrlResponseDto getUploadAvatarUrl(String authHeader, String fileName) throws Exception {
+    public UploadUrlResponseDto getUploadAvatarUrl(String fileName) throws Exception {
 
-        // ===== 1. validate token =====
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Token không hợp lệ");
+        // Check authentication
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("Unauthorized login first");
         }
 
-        // ===== 2. lấy token =====
-        String token = authHeader.substring(7);
+        // Lấy UUID từ JWT
+        String uuid = authentication.getName();
 
-        // ===== 3. lấy userId =====
-        Long userId = jwtService.getUserIdFromToken(token);
+        // Tìm user theo UUID
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
+                .orElseThrow(() -> new RuntimeException("User not found"));
 
-        // ===== 4. validate file =====
-        String lower = fileName.toLowerCase();
+        // Validate file
+        String lower = fileName.toLowerCase().trim();
 
-        if (!lower.endsWith(".png") && !lower.endsWith(".jpg") && !lower.endsWith(".jpeg")) {
-            throw new RuntimeException("Chỉ cho upload ảnh");
+        if (!lower.endsWith(".png")
+                && !lower.endsWith(".jpg")
+                && !lower.endsWith(".jpeg")) {
+
+            throw new RuntimeException("Only PNG, JPG, JPEG are allowed");
         }
 
-        // ===== 5. objectName (đơn giản + chuẩn) =====
+        // Object name
         String timestamp = String.valueOf(System.currentTimeMillis());
 
         String objectName = String.format(
-                "users/%d/photoprofile/%s_%s",
-                userId,
+                "users/%s/photoprofile/%s_%s",
+                user.getUuid(),
                 timestamp,
                 fileName
         );
 
-        // ===== 6. presigned URL =====
+        // Presigned URL
         String url = minioClient.getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
                         .method(Method.PUT)
@@ -188,6 +274,31 @@ public class SongServiceImpl implements SongService {
         );
 
         return new UploadUrlResponseDto(url, objectName);
+    }
+
+    @Transactional
+    @Override
+    public void saveAvatar(String objectName) {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        String uuid = authentication.getName();
+
+        User user = userRepository.findByUuid(UUID.fromString(uuid))
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        String fileUrl =
+                "https://minio01.beatmusic.click/bucket-jun09dev/"
+                        + objectName;
+
+        user.setAvatarUrl(fileUrl);
+
+        userRepository.save(user);
     }
 
     @Override
@@ -277,7 +388,8 @@ public class SongServiceImpl implements SongService {
     @Override
     public List<SongResponseDto> listSongs() {
 
-        List<Song> songs = songRepository.findAllWithUser();
+        List<Song> songs =
+                songRepository.findAllWithUser(Visibility.PUBLIC);
 
         return songs.stream()
                 .map(SongResponseDto::new)
@@ -285,13 +397,58 @@ public class SongServiceImpl implements SongService {
     }
 
     @Override
-    public UserProfileResponseDto getUserProfile(Long userId) {
+    public UserProfileResponseDto getUserProfile(UUID uuid) {
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        // 1. Kiểm tra trạng thái đăng nhập từ Security Context (Giống hàm lấy link upload avatar)
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        String currentLoggedInUserUuid = null;
 
-        List<Song> songs = songRepository.findByUserId(userId);
+        if (authentication != null && authentication.isAuthenticated()
+                && !"anonymousUser".equals(authentication.getName())) {
+            // Lấy UUID của tài khoản đang thực hiện gửi request từ JWT
+            currentLoggedInUserUuid = authentication.getName();
+        }
 
-        return new UserProfileResponseDto(user, songs);
+        // 2. Tìm thông tin User của Profile đang được mở ra xem
+        User targetUser = userRepository.findByUuid(uuid)
+                .orElseThrow(() -> new RuntimeException("User không tồn tại trên hệ thống"));
+
+        // 3. Lấy tất cả video thuộc sở hữu của User này từ cơ sở dữ liệu
+        List<Song> allSongs = songRepository.findByUserId(uuid);
+        List<Song> filteredSongs;
+
+        // 4. Kiểm tra quyền "Chính chủ" để lọc dữ liệu hiển thị phù hợp
+        if (currentLoggedInUserUuid != null && currentLoggedInUserUuid.equals(uuid.toString())) {
+            // LÀ CHÍNH CHỦ: Đăng nhập khớp với Profile đang xem -> Hiển thị trọn vẹn (PUBLIC, PRIVATE, UNLISTED)
+            filteredSongs = allSongs;
+        } else {
+            // KHÔNG PHẢI CHÍNH CHỦ: Khách vãng lai hoặc User khác -> Chỉ hiển thị video ở chế độ PUBLIC
+            filteredSongs = allSongs.stream()
+                    .filter(song -> song.getVisibility() == Visibility.PUBLIC) // 🔥 Dùng toán tử == ở đây
+                    .collect(Collectors.toList());
+        }
+
+        // 5. Trả về đối tượng ResponseDTO tổng hợp bao gồm cả thông tin User lẫn danh sách video đã qua bộ lọc
+        return new UserProfileResponseDto(targetUser, filteredSongs);
+    }
+
+    @Override
+    public SongInternalResponseDto getSongForHls(
+            String internalKey,
+            UUID songUuid
+    ) {
+
+        if (!internalApiKey.equals(internalKey)) {
+            throw new RuntimeException("Forbidden");
+        }
+
+        Song song = songRepository.findByUuid(songUuid)
+                .orElseThrow(() ->
+                        new RuntimeException("Song not found"));
+
+        return new SongInternalResponseDto(
+                song.getUuid(),
+                song.getFilePath()
+        );
     }
 }

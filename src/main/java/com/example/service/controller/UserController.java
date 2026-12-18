@@ -20,6 +20,7 @@ import org.apache.tomcat.util.net.openssl.ciphers.Authentication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -84,8 +85,8 @@ public class UserController {
     EmailService emailService;
 
     @PostMapping(UrlConstant.API_REGISTER)
-    public Object createUser( @RequestBody UserCreatRequestDto request) {
-        return userService.createUser(request);
+    public Object createUser( @RequestBody UserCreatRequestDto req) {
+        return userService.createUser(req);
     }
 
 
@@ -107,16 +108,19 @@ public class UserController {
             @RequestBody SaveSongRequestDto request) {
 
         return ResponseEntity.ok(
-                songService.saveSong(authHeader, request)
+                songService.saveSong(request)
         );
     }
 
     @PutMapping(UrlConstant.UPDATE_DB_HLS)
-    public ResponseEntity<?> updateHls(@RequestParam Long songId,
-                                       @RequestParam String hlsUrl,
-                                       HttpServletRequest request) {
+    public ResponseEntity<?> updateHls(
+            @RequestParam UUID songUuid,
+            @RequestParam String hlsUrl,
+            @RequestParam Long duration, // 🔥 Đón thêm tham số duration gửi từ HLS Server về
+            HttpServletRequest request) {
 
         String ip = request.getHeader("X-Forwarded-For");
+
         if (ip == null) {
             ip = request.getRemoteAddr();
         }
@@ -124,13 +128,17 @@ public class UserController {
         System.out.println("CALLBACK FROM IP: " + ip);
 
         if (!isAllowedIp(ip)) {
-            return ResponseEntity.status(403).body("Forbidden IP: " + ip);
+            return ResponseEntity
+                    .status(403)
+                    .body("Forbidden IP: " + ip);
         }
 
-        Song song = songRepository.findById(songId)
-                .orElseThrow(() -> new RuntimeException("Song not found"));
+        Song song = songRepository.findByUuid(songUuid)
+                .orElseThrow(() ->
+                        new RuntimeException("Song not found"));
 
         song.setHlsUrl(hlsUrl);
+        song.setDuration(duration); // 🔥 LƯU THỜI LƯỢNG CHUẨN XÁC VÀO DATABASE
         song.setStatus("READY");
 
         songRepository.save(song);
@@ -176,122 +184,66 @@ public class UserController {
     }
 
 
-    @GetMapping(UrlConstant.PLAY_ID)
-    public ResponseEntity<?> playHls(@PathVariable Long id) {
-        Song song = songRepository.findById(id)
+    @GetMapping(UrlConstant.PLAY_UUID)
+    public ResponseEntity<?> playHls(@PathVariable UUID uuid) {
+
+        Song song = songRepository.findByUuid(uuid)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy song"));
 
         if (song.getHlsUrl() == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Video đang xử lý, chưa sẵn sàng"));
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Video đang xử lý"
+            ));
         }
 
-        return ResponseEntity.ok(Map.of(
-                "id", song.getId(),
-                "title", song.getTitle(),
-                "hlsUrl", song.getHlsUrl(),
-                "status", song.getStatus()
-        ));
+        Map<String, Object> response = new HashMap<>();
+
+        response.put("uuid", song.getUuid());
+        response.put("title", song.getTitle());
+        response.put("hlsUrl", song.getHlsUrl());
+        response.put("status", song.getStatus());
+        response.put("duration", song.getDuration());
+        response.put("userUuid", song.getUser().getUuid());
+        response.put("views", song.getViews());
+        response.put("creatAt", song.getCreatedAt());
+        response.put("visibility", song.getVisibility());
+        response.put("description", song.getDescription());
+        response.put("creater", song.getUser().getUsername());
+        response.put("followers", song.getUser().getFollowersCount());
+        response.put("avatarUrl", song.getUser().getAvatarUrl());
+
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping(UrlConstant.API_PROFILE)
-    public ResponseEntity<?> getProfile(
-            HttpServletRequest request
-    ) {
+    public ResponseEntity<UserProfileResponseDto> getProfile() {
 
-        String authHeader =
-                request.getHeader("Authorization");
-
-        if (authHeader == null ||
-                !authHeader.startsWith("Bearer ")) {
-
-            return ResponseEntity
-                    .status(401)
-                    .body("No token");
-        }
-
-        String token = authHeader.substring(7);
-
-        Long userId =
-                jwtService.getUserIdFromToken(token);
-
-        // lấy từ DB
-        User user = userRepository.findById(userId)
-                .orElseThrow(() ->
-                        new RuntimeException(
-                                "User not found"
-                        ));
-
-        Map<String, Object> result =
-                new HashMap<>();
-
-        result.put("id", user.getId());
-
-        result.put("username",
-                user.getUsername());
-
-        result.put("email",
-                user.getEmail());
-
-        result.put("avatarUrl",
-                user.getAvatarUrl());
-
-        result.put("followersCount",
-                user.getFollowersCount());
-
-        result.put("followingCount",
-                user.getFollowingCount());
-
-        result.put("status",
-                user.getStatus());
-
-        /**
-         * Songs
-         */
-        List<SongResponseDto> songs =
-                user.getSongs()
-                        .stream()
-                        .map(SongResponseDto::new)
-                        .toList();
-
-        result.put("songs", songs);
-
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(
+                userService.getProfile()
+        );
     }
 
 
     @GetMapping(UrlConstant.API_UPLOAD_AVATAR)
     public ResponseEntity<?> getUploadAvatarUrl(
-            @RequestHeader("Authorization") String authHeader,
             @RequestParam String fileName) throws Exception {
 
-        UploadUrlResponseDto res = songService.getUploadAvatarUrl(authHeader, fileName);
+        UploadUrlResponseDto res =
+                songService.getUploadAvatarUrl(fileName);
+
         return ResponseEntity.ok(res);
     }
 
     @PostMapping(UrlConstant.API_SAVE_AVATAR)
-    public ResponseEntity<?> saveAvatar(HttpServletRequest request,
-                                        @RequestBody Map<String, String> body) {
+    public ResponseEntity<?> saveAvatar(
+            @RequestBody Map<String, String> body) {
 
-        String token = request.getHeader("Authorization").substring(7);
-        Long userId = jwtService.getUserIdFromToken(token);
-
-        String objectName = body.get("objectName");
-
-        String fileUrl = "https://minio01.beatmusic.click/bucket-jun09dev/" + objectName;
-
-        User user = userRepository.findById(userId)
-                .orElseThrow();
-
-        user.setAvatarUrl(fileUrl);
-        userRepository.save(user);
+        songService.saveAvatar(body.get("objectName"));
 
         return ResponseEntity.ok("Saved avatar");
     }
 
-//    @GetMapping(UrlConstant.SEARCH)
-//    public List<SongDocument> search(@RequestParam String keyword) {
-//        return songSearchRepository.findByTitleContaining(keyword);
-//    }
 
     @GetMapping(UrlConstant.SEARCH)
     public List<SongResponseDto> search(@RequestParam String keyword) {
@@ -307,7 +259,6 @@ public class UserController {
         return songs.stream().map(song -> {
             SongResponseDto dto = new SongResponseDto();
 
-//            dto.setId(song.getId());
             dto.setTitle(song.getTitle());
             dto.setThumbnailUrl(song.getThumbnailUrl());
 
@@ -321,18 +272,10 @@ public class UserController {
     }
 
     @GetMapping(UrlConstant.GET_USER_PROFILE)
-    public ResponseEntity<UserProfileResponseDto> getProfile(
-            @PathVariable Long userId,
-            @RequestHeader("Authorization") String authHeader) {
-
-        // 🔥 check JWT
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Unauthorized");
-        }
-
-        jwtService.validateToken(authHeader.substring(7));
-
-        return ResponseEntity.ok(songService.getUserProfile(userId));
+    public ResponseEntity<UserProfileResponseDto> getProfile(@PathVariable("uuid") UUID uuid) { // 🔥 Thêm hẳn chỉ định "uuid" vào đây cho chắc chắn
+        // Truyền biến uuid vào hàm Service
+        UserProfileResponseDto profile = songService.getUserProfile(uuid);
+        return ResponseEntity.ok(profile);
     }
 
 
@@ -377,6 +320,16 @@ public class UserController {
     public ResponseEntity<?> unsubscribe(@PathVariable Long creatorId) {
         subscriptionService.unsubscribe(creatorId);
         return ResponseEntity.ok("Unsubscribe success");
+    }
+
+
+    @PutMapping(UrlConstant.UPDATE_PASSWORD)
+    public ResponseEntity<?> updatePassword(@RequestBody UpdatePasswordRequestDto req) {
+        // Gọi trực tiếp xuống Service để xử lý toàn bộ logic và bảo mật
+        userService.updatePassword(req);
+
+        // Trả về thông báo thành công
+        return ResponseEntity.ok("Password updated successfully");
     }
 
 }
