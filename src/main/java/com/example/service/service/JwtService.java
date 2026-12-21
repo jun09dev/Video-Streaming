@@ -13,4 +13,8 @@ public interface JwtService {
 
     Long getUserIdFromToken(String token);
 
+    String getEmailFromToken(String token);
+
+    String getUuidFromToken(String token);
+
 }

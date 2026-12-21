@@ -1,14 +1,30 @@
 package com.example.service.dto.response;
 
 import com.example.service.entity.Song;
+import lombok.Getter;
+import lombok.Setter;
 
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+@Getter
+@Setter
 public class SongResponseDto {
 
-    private Long id;
+//    private Long id;
     private String title;
     private String hlsUrl;
 
-    private Long userId;
+//    private Long userId;
+
+    private int views;
+
+    private Long duration;
+
+    private LocalDateTime createdAt;
+
+    private String status;
+    private UUID uuid;
 
     private String username;
     private String avatarUrl;
@@ -21,12 +37,18 @@ public class SongResponseDto {
 
     //constructor chính
     public SongResponseDto(Song song) {
-        this.id = song.getId();
+//        this.id = song.getId();
+        this.duration = song.getDuration();
         this.title = song.getTitle();
         this.hlsUrl = song.getHlsUrl();
+        this.views = song.getViews();
+        this.uuid = song.getUuid();
+
+        this.createdAt = song.getCreatedAt();
+
+        this.status = song.getStatus();
 
         if (song.getUser() != null) {
-            this.userId = song.getUser().getId();
             this.username = song.getUser().getUsername();
             this.avatarUrl = song.getUser().getAvatarUrl();
         }
@@ -34,74 +56,16 @@ public class SongResponseDto {
         this.thumbnailUrl = song.getThumbnailUrl();
     }
 
-    public SongResponseDto(Long id, String title, String hlsUrl,
-                           Long userId,
-                           String username, String avatarUrl, String thumbnailUrl) {
-        this.id = id;
+    public SongResponseDto(String title, String hlsUrl, int views, Long duration, LocalDateTime createdAt, String status, UUID uuid, String username, String avatarUrl, String thumbnailUrl) {
         this.title = title;
         this.hlsUrl = hlsUrl;
-        this.userId = userId;
+        this.views = views;
+        this.duration = duration;
+        this.createdAt = createdAt;
+        this.status = status;
+        this.uuid = uuid;
         this.username = username;
         this.avatarUrl = avatarUrl;
-        this.thumbnailUrl = thumbnailUrl;
-    }
-
-    // ===== getter setter =====
-
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public void setTitle(String title) {
-        this.title = title;
-    }
-
-    public String getHlsUrl() {
-        return hlsUrl;
-    }
-
-    public void setHlsUrl(String hlsUrl) {
-        this.hlsUrl = hlsUrl;
-    }
-
-    public Long getUserId() {
-        return userId;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
-
-    public String getUsername() {
-        return username;
-    }
-
-    public void setUsername(String username) {
-        this.username = username;
-    }
-
-    public String getAvatarUrl() {
-        return avatarUrl;
-    }
-
-    public void setAvatarUrl(String avatarUrl) {
-        this.avatarUrl = avatarUrl;
-    }
-
-    public String getThumbnailUrl() {
-        return thumbnailUrl;
-    }
-
-    public void setThumbnailUrl(String thumbnailUrl) {
         this.thumbnailUrl = thumbnailUrl;
     }
 }

@@ -39,7 +39,8 @@ public class SecurityConfig {
                                 "/api/forgot_password",
                                 "/api/reset_password",
                                 "/api/update_db_hls",
-                                "/profile"
+                                "/profile",
+                                "/internal/songs/**"
                         ).permitAll()
 
                         .requestMatchers("/api/**").authenticated()
